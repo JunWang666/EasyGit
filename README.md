@@ -40,6 +40,8 @@ editor.
 - **Commit actions**: copy hash, cherry-pick, checkout revision, reset (soft/mixed/hard/keep),
   revert, new branch, new tag.
 - Open, clone, or `git init` a folder that is not a repository yet.
+- **Partial and sparse clones** can skip historical file contents until they are needed and
+  optionally check out only selected folders. Root files stay available in a sparse clone.
 - **Tasks** tracks clone, fetch, pull, push, LFS transfers and other operations across all
   repositories. The bottom bar shows live progress and speed; opening it reveals each stage,
   transferred bytes, completed operations and failures. Clone runs in the background instead
@@ -179,14 +181,27 @@ build:
 
 ```bash
 flutter build windows --release
+powershell -File windows\shell_extension\package.ps1 -Pfx cert.pfx -Password ****
+powershell -File windows\installer\package_msix.ps1 -Pfx cert.pfx -Password ****
 ISCC.exe windows\installer\easygit.iss
 ```
 
-The result is `dist\EasyGit-<version>-setup.exe`. For a new release, bump `version` in
+Every Windows release must include both `dist\EasyGit-<version>-setup.exe` and the main
+application package `dist\EasyGit-<version>-x64.msix`. For a new release, bump `version` in
 `pubspec.yaml` and `AppVersion` in `windows\installer\easygit.iss` together. The Windows 11
-Explorer context menu is a signed sparse package; `windows\shell_extension\package.ps1` packs
-and signs it into the release folder, and when the `.msix` is missing the installer skips that
-step (the menu can still be added later from the app).
+Explorer context menu is a signed sparse package; `package.ps1` packs and signs it into the
+release folder and exports its public certificate. Package the menu before the main MSIX so the
+signed menu is included. The PFX and its password are build inputs, not installer files. When
+the menu task is selected (the default), the installer registers the package. A self-signed
+signing certificate requires one UAC prompt so Windows can trust it in the local machine's
+certificate store; a certificate issued by a trusted CA does not. Do not compile an installer
+without running `package.ps1`, because the unsigned manifest alone requires Developer Mode and
+is not sufficient for a release installer.
+
+`.github/workflows/desktop-build.yml` builds and uploads Linux, macOS and Windows packages on
+pushes to `master`, version tags, pull requests and manual runs. Windows signing can use the
+`WINDOWS_PFX_BASE64` and `WINDOWS_PFX_PASSWORD` GitHub secrets; without them, CI uses a
+temporary self-signed certificate and deletes its private key after packaging.
 
 ### Linux
 

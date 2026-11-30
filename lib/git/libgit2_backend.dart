@@ -25,7 +25,9 @@ class Libgit2Backend implements GitBackend {
   final Repository _repo;
 
   static String _stripSlash(String path) =>
-      path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+      path.length > 1 && path.endsWith('/')
+          ? path.substring(0, path.length - 1)
+          : path;
 
   /// Opens the repository that contains [dir].
   static Future<Libgit2Backend> open(String dir) async {
@@ -48,10 +50,11 @@ class Libgit2Backend implements GitBackend {
 
   @override
   String get name =>
-      root.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).lastOrNull ?? root;
+      root.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).lastOrNull ??
+      root;
 
   List<GitCredential>? _credentialOverride;
-  // Kept for parity with the CLI backend; LFS itself is not ported yet.
+  // Kept for parity with the CLI backend; LFS transfers are not ported yet.
   // ignore: unused_field
   List<GitCredential> _lfsCredentials = const [];
 
@@ -131,10 +134,10 @@ class Libgit2Backend implements GitBackend {
           final upstreamName =
               Branch.lookup(repo: _repo, name: branch).upstreamName;
           upstream = upstreamName.replaceFirst('refs/remotes/', '');
-          final upstreamOid = Reference.nameToId(
-              repo: _repo, refName: upstreamName);
-          final counts = _repo.aheadBehind(
-              local: head.target, upstream: upstreamOid);
+          final upstreamOid =
+              Reference.nameToId(repo: _repo, refName: upstreamName);
+          final counts =
+              _repo.aheadBehind(local: head.target, upstream: upstreamOid);
           ahead = counts[0];
           behind = counts[1];
         } catch (_) {
@@ -161,18 +164,22 @@ class Libgit2Backend implements GitBackend {
   Map<String, Set<GitStatus>> _rawStatus() {
     return using((arena) {
       final opts = arena<native.git_status_options>();
-      native.libgit2Runtime.bindings.git_status_options_init(
-          opts, native.GIT_STATUS_OPTIONS_VERSION);
-      opts.ref.flags = native.git_status_opt_t.GIT_STATUS_OPT_INCLUDE_UNTRACKED.value |
+      native.libgit2Runtime.bindings
+          .git_status_options_init(opts, native.GIT_STATUS_OPTIONS_VERSION);
+      opts.ref.flags = native
+              .git_status_opt_t.GIT_STATUS_OPT_INCLUDE_UNTRACKED.value |
           native.git_status_opt_t.GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS.value;
       final out = arena<Pointer<native.git_status_list>>();
       // ignore: invalid_use_of_internal_member
-      final error = native.libgit2Runtime.bindings.git_status_list_new(out, _repo.pointer, opts);
+      final repoPointer = _repo.pointer;
+      final error = native.libgit2Runtime.bindings
+          .git_status_list_new(out, repoPointer, opts);
       if (error < 0) throw StateError('git_status_list_new failed: $error');
       final list = out.value;
       try {
         final result = <String, Set<GitStatus>>{};
-        final count = native.libgit2Runtime.bindings.git_status_list_entrycount(list);
+        final count =
+            native.libgit2Runtime.bindings.git_status_list_entrycount(list);
         for (var i = 0; i < count; i++) {
           final entry =
               native.libgit2Runtime.bindings.git_status_byindex(list, i);
@@ -181,7 +188,8 @@ class Libgit2Backend implements GitBackend {
             delta = entry.ref.head_to_index;
           }
           final path =
-              (delta.ref.flags & native.git_delta_t.GIT_DELTA_RENAMED.value) != 0
+              (delta.ref.flags & native.git_delta_t.GIT_DELTA_RENAMED.value) !=
+                      0
                   ? delta.ref.new_file.path.cast<Utf8>().toDartString()
                   : delta.ref.old_file.path.cast<Utf8>().toDartString();
           result[path] = GitStatus.values
@@ -196,7 +204,8 @@ class Libgit2Backend implements GitBackend {
     });
   }
 
-  ChangeKind _changeKind(Set<GitStatus> flags) {    if (flags.contains(GitStatus.conflicted)) return ChangeKind.conflicted;
+  ChangeKind _changeKind(Set<GitStatus> flags) {
+    if (flags.contains(GitStatus.conflicted)) return ChangeKind.conflicted;
     if (flags.contains(GitStatus.wtNew)) return ChangeKind.untracked;
     if (flags.contains(GitStatus.indexRenamed) ||
         flags.contains(GitStatus.wtRenamed)) {
@@ -248,8 +257,8 @@ class Libgit2Backend implements GitBackend {
             upstream = upstreamName.replaceFirst('refs/remotes/', '');
             final counts = _repo.aheadBehind(
                 local: branch.target,
-                upstream: Reference.nameToId(
-                    repo: _repo, refName: upstreamName));
+                upstream:
+                    Reference.nameToId(repo: _repo, refName: upstreamName));
             ahead = counts[0];
             behind = counts[1];
           } catch (_) {
@@ -308,8 +317,11 @@ class Libgit2Backend implements GitBackend {
     if (rev.startsWith('refs/')) {
       return Reference.nameToId(repo: _repo, refName: rev);
     }
-    for (final candidate
-        in ['refs/heads/$rev', 'refs/remotes/$rev', 'refs/tags/$rev']) {
+    for (final candidate in [
+      'refs/heads/$rev',
+      'refs/remotes/$rev',
+      'refs/tags/$rev'
+    ]) {
       try {
         return Reference.nameToId(repo: _repo, refName: candidate);
       } catch (_) {
@@ -328,8 +340,8 @@ class Libgit2Backend implements GitBackend {
     final labels = <String, List<RefLabel>>{};
     for (final ref in await refs()) {
       final label = switch (ref.type) {
-        RefType.local => RefLabel(ref.name, RefLabelType.local,
-            isCurrent: ref.isHead),
+        RefType.local =>
+          RefLabel(ref.name, RefLabelType.local, isCurrent: ref.isHead),
         RefType.remote => RefLabel(ref.name, RefLabelType.remote),
         RefType.tag => RefLabel(ref.name, RefLabelType.tag),
       };
@@ -421,8 +433,10 @@ class Libgit2Backend implements GitBackend {
     final tree = Tree.lookup(repo: _repo, oid: index.writeTree());
     final signature = await _signature(authorName, authorEmail);
     final parents = amend
-        ? [for (final parent in head.parents)
-            Commit.lookup(repo: _repo, oid: parent)]
+        ? [
+            for (final parent in head.parents)
+              Commit.lookup(repo: _repo, oid: parent)
+          ]
         : [head];
     Commit.create(
       repo: _repo,
@@ -456,7 +470,8 @@ class Libgit2Backend implements GitBackend {
       }
       try {
         final commit = Commit.lookup(repo: _repo, oid: _resolve('HEAD'));
-        final blob = Blob.lookup(repo: _repo, oid: commit.tree[change.path].oid);
+        final blob =
+            Blob.lookup(repo: _repo, oid: commit.tree[change.path].oid);
         if (blob.isBinary) {
           await _file(change.path).writeAsBytes(blob.contentBytes);
         } else {
@@ -491,10 +506,12 @@ class Libgit2Backend implements GitBackend {
   Future<void> stashDrop(String ref) async => _unsupported('stashDrop');
 
   @override
+
   /// Stashes are not listed yet; an empty list keeps the sidebar usable.
   Future<List<StashEntry>> stashes() async => const [];
 
   @override
+
   /// Worktrees are not listed yet; an empty list keeps the sidebar usable.
   Future<List<WorktreeInfo>> worktrees() async => const [];
 
@@ -518,11 +535,13 @@ class Libgit2Backend implements GitBackend {
   }
 
   @override
-  Future<void> pull({bool rebase = false, void Function(String)? onProgress}) async =>
+  Future<void> pull(
+          {bool rebase = false, void Function(String)? onProgress}) async =>
       _unsupported('pull');
 
   @override
-  Future<void> push({bool force = false, void Function(String)? onProgress}) async {
+  Future<void> push(
+      {bool force = false, void Function(String)? onProgress}) async {
     final st = await status();
     final branch = st.branch;
     if (branch == null) {
@@ -532,7 +551,8 @@ class Libgit2Backend implements GitBackend {
     final remoteName = upstream == null
         ? await _defaultRemoteName()
         : upstream.substring(0, upstream.indexOf('/'));
-    final target = upstream == null ? branch : upstream.substring(remoteName.length + 1);
+    final target =
+        upstream == null ? branch : upstream.substring(remoteName.length + 1);
     await _pushRef(
       remoteName,
       'refs/heads/$branch:refs/heads/$target',
@@ -540,7 +560,8 @@ class Libgit2Backend implements GitBackend {
       onProgress: onProgress,
     );
     if (upstream == null) {
-      Branch.lookup(repo: _repo, name: branch).setUpstream('$remoteName/$branch');
+      Branch.lookup(repo: _repo, name: branch)
+          .setUpstream('$remoteName/$branch');
     }
   }
 
@@ -564,8 +585,8 @@ class Libgit2Backend implements GitBackend {
 
   Future<void> _pushRef(String remoteName, String refspec,
       {bool force = false, void Function(String)? onProgress}) async {
-    await _runRemote(
-        remoteName, [if (force) '+$refspec' else refspec], true, false, onProgress);
+    await _runRemote(remoteName, [if (force) '+$refspec' else refspec], true,
+        false, onProgress);
   }
 
   Future<String> _defaultRemoteName() async {
@@ -611,12 +632,13 @@ class Libgit2Backend implements GitBackend {
           case 'done':
             return;
           case 'error':
-            throw GitException(push ? 'git push' : 'git fetch', '${message[1]}');
+            throw GitException(
+                push ? 'git push' : 'git fetch', '${message[1]}');
         }
       }
       if (_remoteCancelled) {
-        throw GitException(push ? 'git push' : 'git fetch', 'Cancelled by user.',
-            GitException.cancelledCode);
+        throw GitException(push ? 'git push' : 'git fetch',
+            'Cancelled by user.', GitException.cancelledCode);
       }
     } finally {
       _remoteIsolates.remove(isolate);
@@ -627,8 +649,10 @@ class Libgit2Backend implements GitBackend {
   }
 
   static String _formatBytes(int bytes) {
-    if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(2)} MiB';
-    if (bytes >= 1 << 10) return '${(bytes / (1 << 10)).toStringAsFixed(1)} KiB';
+    if (bytes >= 1 << 20)
+      return '${(bytes / (1 << 20)).toStringAsFixed(2)} MiB';
+    if (bytes >= 1 << 10)
+      return '${(bytes / (1 << 10)).toStringAsFixed(1)} KiB';
     return '$bytes B';
   }
 
@@ -733,36 +757,103 @@ class Libgit2Backend implements GitBackend {
       _unsupported('createTag');
 
   @override
-  /// LFS is not implemented by this backend yet, so repositories are treated
-  /// as non-LFS instead of failing the whole status refresh.
-  Future<bool> usesLfs() async => false;
+  Future<String?> lfsImplementation() async => 'libgit2 (local LFS inspection)';
 
   @override
-  Future<List<String>> lfsPatterns() async => const [];
+  bool get supportsLfsTransfers => false;
 
   @override
-  Future<bool> lfsHooksInstalled() async => false;
+  Future<bool> usesLfs() async {
+    final file = File('$root/.gitattributes');
+    return await file.exists() &&
+        (await file.readAsString()).contains('filter=lfs');
+  }
+
+  @override
+  Future<List<String>> lfsPatterns() async {
+    final file = File('$root/.gitattributes');
+    if (!await file.exists()) return const [];
+    return [
+      for (final line in (await file.readAsString()).split(RegExp(r'\r?\n')))
+        if (line.contains('filter=lfs') && !line.trimLeft().startsWith('#'))
+          line.trim().split(RegExp(r'\s+')).first,
+    ];
+  }
+
+  @override
+  Future<bool> lfsHooksInstalled() async => true;
 
   @override
   Future<void> lfsInstallHooks() async => _unsupported('lfsInstallHooks');
 
   @override
-  Future<List<LfsFile>> lfsFiles() async => const [];
+  Future<List<LfsFile>> lfsFiles() async {
+    if (_repo.isEmpty) return const [];
+    final env = await lfsEnv();
+    final result = <LfsFile>[];
+
+    Future<void> visit(Tree tree, String prefix) async {
+      for (final entry in tree.entries) {
+        final path = prefix.isEmpty ? entry.name : '$prefix/${entry.name}';
+        if (entry.type == GitObject.tree) {
+          await visit(Tree.lookup(repo: _repo, oid: entry.oid), path);
+          continue;
+        }
+        if (entry.type != GitObject.blob ||
+            entry.filemode == GitFilemode.link) {
+          continue;
+        }
+        final blob = Blob.lookup(repo: _repo, oid: entry.oid);
+        if (blob.size > 1024) continue;
+        final pointer = LfsPointer.parse(blob.content);
+        if (pointer == null) continue;
+        final objectPath = env.objectPath(pointer.oid);
+        result.add(LfsFile(
+          path: path,
+          size: pointer.size,
+          oid: pointer.oid,
+          downloaded: objectPath != null && File(objectPath).existsSync(),
+          checkedOut: await _hasRealContent(path),
+        ));
+      }
+    }
+
+    await visit(Commit.lookup(repo: _repo, oid: _resolve('HEAD')).tree, '');
+    result.sort((a, b) => a.path.compareTo(b.path));
+    return result;
+  }
+
+  Future<bool> _hasRealContent(String path) async {
+    try {
+      final file = _file(path);
+      if (await file.length() > 1024) return true;
+      return LfsPointer.parse(await file.readAsString()) == null;
+    } on FileSystemException {
+      return false;
+    } on FormatException {
+      return true;
+    }
+  }
 
   @override
-  Future<LfsEnv> lfsEnv() async => _unsupported('lfsEnv');
+  Future<LfsEnv> lfsEnv() async {
+    final commonDir = _stripSlash(_repo.commonDir.replaceAll('\\', '/'));
+    return LfsEnv(mediaDir: '$commonDir/lfs/objects');
+  }
 
   @override
-  Future<Set<String>> lfsTrackedPaths(Iterable<String> paths) async =>
-      _unsupported('lfsTrackedPaths');
+  Future<Set<String>> lfsTrackedPaths(Iterable<String> paths) async => {
+        for (final path in paths)
+          if (_repo.getAttribute(path: path, name: 'filter') == 'lfs') path,
+      };
 
   @override
   Future<void> lfsTrack(List<String> patterns) async =>
       _unsupported('lfsTrack');
 
   @override
-  Future<void> lfsPull([List<String>? paths,
-          void Function(String)? onProgress]) async =>
+  Future<void> lfsPull(
+          [List<String>? paths, void Function(String)? onProgress]) async =>
       _unsupported('lfsPull');
 
   @override

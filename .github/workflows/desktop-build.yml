@@ -1,0 +1,158 @@
+name: Desktop builds
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-22.04
+            artifact: dist/*linux*.tar.gz
+          - platform: macos
+            os: macos-14
+            artifact: dist/*macos*.zip
+          - platform: windows
+            os: windows-2022
+            artifact: dist/*
+    runs-on: ${{ matrix.os }}
+    env:
+      WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+      WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build ${{ matrix.platform }} release
+        run: flutter build ${{ matrix.platform }} --release
+
+      - name: Package Linux bundle
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          version=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+          mkdir -p dist
+          tar -C build/linux/x64/release/bundle -czf "dist/EasyGit-${version}-linux-x64.tar.gz" .
+
+      - name: Package macOS app
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          version=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/macos/Build/Products/Release/easygit.app \
+            "dist/EasyGit-${version}-macos.zip"
+
+      - name: Install Inno Setup
+        if: matrix.platform == 'windows'
+        run: choco install innosetup --no-progress -y
+
+      - name: Prepare Windows signing certificate
+        if: matrix.platform == 'windows'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = "$PWD\build\EasyGit-signing.pfx"
+          if ($env:WINDOWS_PFX_BASE64) {
+            [System.IO.File]::WriteAllBytes($pfx,
+              [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          } else {
+            $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+            try {
+              $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+                'CN=EasyGit', $rsa,
+                [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+                [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+              $request.CertificateExtensions.Add(
+                [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new(
+                  $false, $false, 0, $false))
+              $request.CertificateExtensions.Add(
+                [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new(
+                  [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature,
+                  $false))
+              $oids = [System.Security.Cryptography.OidCollection]::new()
+              [void]$oids.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+              $request.CertificateExtensions.Add(
+                [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new(
+                  $oids, $false))
+              $certificate = $request.CreateSelfSigned(
+                [DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddYears(2))
+              try {
+                [System.IO.File]::WriteAllBytes($pfx, $certificate.Export(
+                  [System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, ''))
+              } finally {
+                $certificate.Dispose()
+              }
+            } finally {
+              $rsa.Dispose()
+            }
+          }
+          "PFX_PATH=$pfx" >> $env:GITHUB_ENV
+
+      - name: Package Windows MSIX files
+        if: matrix.platform == 'windows'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $env:PFX_PATH, $env:WINDOWS_PFX_PASSWORD)
+          try {
+            $publisher = $certificate.Subject
+          } finally {
+            $certificate.Dispose()
+          }
+          try {
+            & windows\shell_extension\package.ps1 -Pfx $env:PFX_PATH `
+              -Password $env:WINDOWS_PFX_PASSWORD -Publisher $publisher
+            & windows\installer\package_msix.ps1 -Pfx $env:PFX_PATH `
+              -Password $env:WINDOWS_PFX_PASSWORD -Publisher $publisher
+          } finally {
+            Remove-Item $env:PFX_PATH -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Compile Windows installer
+        if: matrix.platform == 'windows'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after installing Inno Setup.' }
+          & $iscc windows\installer\easygit.iss
+          if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }
+          $version = [regex]::Match((Get-Content pubspec.yaml -Raw),
+            '(?m)^version:\s*([^+\s]+)').Groups[1].Value
+          Copy-Item build\windows\x64\runner\Release\shell\EasyGit.ExplorerMenu.msix `
+            "dist\EasyGit-$version-ExplorerMenu.msix"
+          Copy-Item build\windows\x64\runner\Release\shell\EasyGit.ExplorerMenu.cer `
+            "dist\EasyGit-$version-signing.cer"
+
+      - name: Upload ${{ matrix.platform }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyGit-${{ matrix.platform }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

@@ -105,7 +105,7 @@ class _LfsDialogState extends State<_LfsDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _status(lfs),
-                if (lfs.installed) ...[
+                if (lfs.installed && lfs.supportsTransfers) ...[
                   _divider(),
                   _tracking(lfs),
                   _divider(),
@@ -166,7 +166,10 @@ class _LfsDialogState extends State<_LfsDialog> {
       Text(lfs.version!,
           style: monoStyle(context, size: 12, color: c.textSecondary)),
       const SizedBox(height: 8),
-      if (!lfs.usesLfs)
+      if (!lfs.supportsTransfers)
+        const Text('Local pointer inspection is available. Use the Git command '
+            'line backend for LFS tracking and transfers.')
+      else if (!lfs.usesLfs)
         const Text(
             'This repository does not use LFS yet. Track a file pattern below to start.')
       else if (!lfs.hooksInstalled)
@@ -351,7 +354,8 @@ class _LfsDialogState extends State<_LfsDialog> {
           Icon(Icons.key_outlined, size: 18, color: c.icon),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${credential.username} at ${credential.server}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -367,7 +371,8 @@ class _LfsDialogState extends State<_LfsDialog> {
             ]),
           ),
           const SizedBox(width: 8),
-          IdeButton(label: 'Change...', onPressed: () => _setCredentials(endpoint)),
+          IdeButton(
+              label: 'Change...', onPressed: () => _setCredentials(endpoint)),
           const SizedBox(width: 8),
           IdeButton(label: 'Remove', onPressed: _removeCredentials),
         ]),
@@ -375,7 +380,8 @@ class _LfsDialogState extends State<_LfsDialog> {
   }
 
   Future<void> _setCredentials(String? endpoint) async {
-    final result = await showDialog<({String server, String username, String token})>(
+    final result =
+        await showDialog<({String server, String username, String token})>(
       context: context,
       builder: (context) => _LfsCredentialDialog(
         server: LfsCredential.serverOf(endpoint) ?? '',
@@ -391,7 +397,8 @@ class _LfsDialogState extends State<_LfsDialog> {
   Future<void> _removeCredentials() async {
     final ok = await showConfirmDialog(context,
         title: 'Remove LFS Credentials',
-        message: 'git-lfs falls back to your EasyGit accounts for the LFS server.\n\n'
+        message:
+            'git-lfs falls back to your EasyGit accounts for the LFS server.\n\n'
             'The saved token is deleted from this computer.',
         okLabel: 'Remove');
     if (!ok) return;
@@ -428,7 +435,8 @@ class _LfsCredentialDialogState extends State<_LfsCredentialDialog> {
   void _submit() {
     final server = LfsCredential.serverOf(_server.text);
     if (server == null) {
-      setState(() => _error = 'Enter the server as https://host or https://host:port.');
+      setState(() =>
+          _error = 'Enter the server as https://host or https://host:port.');
       return;
     }
     if (_username.text.trim().isEmpty) {
@@ -439,8 +447,11 @@ class _LfsCredentialDialogState extends State<_LfsCredentialDialog> {
       setState(() => _error = 'Enter a password or token.');
       return;
     }
-    Navigator.pop(context,
-        (server: server, username: _username.text.trim(), token: _token.text.trim()));
+    Navigator.pop(context, (
+      server: server,
+      username: _username.text.trim(),
+      token: _token.text.trim()
+    ));
   }
 
   @override

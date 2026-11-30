@@ -66,18 +66,34 @@ class GitRunner {
   /// unsandboxed build: a sandboxed git cannot keep access to the chosen
   /// repositories across launches and reads the container's gitconfig.
   static bool get isSandboxed =>
-      Platform.isMacOS && Platform.environment.containsKey('APP_SANDBOX_CONTAINER_ID');
+      Platform.isMacOS &&
+      Platform.environment.containsKey('APP_SANDBOX_CONTAINER_ID');
 
   /// Signed-in hosting accounts, used for network commands.
   static List<GitCredential> credentials = const [];
 
+  /// Network commands and local commands that may lazily fetch promised blobs
+  /// from a partial clone.
   static const _networkCommands = {
     'fetch',
     'pull',
     'push',
     'clone',
     'ls-remote',
-    'lfs'
+    'lfs',
+    'cat-file',
+    'checkout',
+    'cherry-pick',
+    'diff',
+    'log',
+    'merge',
+    'rebase',
+    'reset',
+    'restore',
+    'revert',
+    'show',
+    'sparse-checkout',
+    'switch',
   };
 
   /// Proxy settings for every git process (see `NetworkSettings`), passed as
@@ -97,10 +113,11 @@ class GitRunner {
     List<GitCredential> credentials, {
     List<GitCredential> lfsCredentials = const [],
   }) {
-    if (args.isEmpty || !_networkCommands.contains(args.first)) {
-      return (const [], const {});
-    }
-    final ordered = args.first == 'lfs'
+    if (args.isEmpty) return (const [], const {});
+    final command =
+        args.first == '-C' && args.length > 2 ? args[2] : args.first;
+    if (!_networkCommands.contains(command)) return (const [], const {});
+    final ordered = command == 'lfs'
         ? [...lfsCredentials, ...credentials]
         : [...credentials, ...lfsCredentials];
     final config = ['-c', 'credential.helper='];
@@ -187,7 +204,13 @@ class GitRunner {
           ...args
         ],
         workingDirectory: workDir,
-        environment: {'PATH': _path, ..._env, ...networkEnv, ...credentialEnv, ...?env},
+        environment: {
+          'PATH': _path,
+          ..._env,
+          ...networkEnv,
+          ...credentialEnv,
+          ...?env
+        },
       );
     } on ProcessException catch (e) {
       throw GitException(
@@ -237,7 +260,10 @@ class GitRunner {
     // A killed process can leave grandchildren holding the pipes open
     // (ssh, git-lfs children), so a cancellation must not wait for the
     // output streams to close.
-    await Future.any([Future.wait([outDone, errDone]), cancelSignal.future]);
+    await Future.any([
+      Future.wait([outDone, errDone]),
+      cancelSignal.future
+    ]);
     final stdout = outBuffer.toString();
     final stderr = errBuffer.toString();
     _cancelSignals.remove(cancelSignal);

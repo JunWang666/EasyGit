@@ -166,9 +166,10 @@ class _AdvancedSettings extends StatelessWidget {
           ),
         const SizedBox(height: 10),
         Text(
-          'libgit2 is experimental: opening repositories, local changes, branches and '
-          'history work without the git executable, including on iOS. Other operations '
-          'are not ported yet and report an error. Clone still uses the command line. '
+          'libgit2 is experimental: opening repositories, local changes, branches, '
+          'history and local LFS pointer inspection work without the git executable, '
+          'including on iOS. Other operations are not ported yet and report an error. '
+          'Clone and LFS transfers still use the command line. '
           'Repositories already open keep their backend until they are reopened.',
           style: TextStyle(fontSize: 12, color: c.textSecondary),
         ),
@@ -245,9 +246,11 @@ class _ToolsSettingsState extends State<_ToolsSettings> {
             _OptionRow(
               selected: settings.explorerOpenInTab,
               title: 'Open as a new tab in the most recent Explorer window',
-              subtitle: 'Adds a tab to the Explorer window used last instead of opening a new '
+              subtitle:
+                  'Adds a tab to the Explorer window used last instead of opening a new '
                   'window. A new window opens when none is open, or on Windows 10.',
-              onTap: () => settings.setExplorerOpenInTab(!settings.explorerOpenInTab),
+              onTap: () =>
+                  settings.setExplorerOpenInTab(!settings.explorerOpenInTab),
             )
           else
             Text('Opens the repository folder in $fileManagerName.',
@@ -258,7 +261,10 @@ class _ToolsSettingsState extends State<_ToolsSettings> {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 6),
               child: Row(children: [
-                SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
                 SizedBox(width: 10),
                 Text('Looking for installed IDEs...'),
               ]),
@@ -284,10 +290,13 @@ class _ToolsSettingsState extends State<_ToolsSettings> {
             ),
           const SizedBox(height: 10),
           Row(children: [
-            IdeButton(label: 'Choose Other...', onPressed: () => pickCustomIde(context, settings)),
+            IdeButton(
+                label: 'Choose Other...',
+                onPressed: () => pickCustomIde(context, settings)),
             const SizedBox(width: 8),
             IdeButton(
-                label: 'Rescan', onPressed: _ides == null ? null : () => _detect(refresh: true)),
+                label: 'Rescan',
+                onPressed: _ides == null ? null : () => _detect(refresh: true)),
           ]),
           if (ExplorerMenu.isSupported) ...[
             const SizedBox(height: 22),
@@ -348,7 +357,9 @@ class _ExplorerMenuSettingsState extends State<_ExplorerMenuSettings> {
     final c = IdeColors.of(context);
     final installed = _location != null;
     final here = ExplorerMenu.pointsHere(_location);
-    final where = ExplorerMenu.usesModernMenu ? 'Windows 11 menu' : 'classic menu (Windows 10)';
+    final where = ExplorerMenu.usesModernMenu
+        ? 'Windows 11 menu'
+        : 'classic menu (Windows 10)';
     final status = _loading
         ? 'Checking...'
         : !installed
@@ -368,19 +379,27 @@ class _ExplorerMenuSettingsState extends State<_ExplorerMenuSettings> {
       const SizedBox(height: 8),
       Row(children: [
         IdeButton(
-          label: installed && !here ? 'Use This Copy' : (installed ? 'Reinstall' : 'Install'),
+          label: installed && !here
+              ? 'Use This Copy'
+              : (installed ? 'Reinstall' : 'Install'),
           primary: !installed || !here,
-          onPressed: _loading || _busy ? null : () => _run(ExplorerMenu.install),
+          onPressed:
+              _loading || _busy ? null : () => _run(ExplorerMenu.install),
         ),
         if (installed) ...[
           const SizedBox(width: 8),
           IdeButton(
               label: 'Remove',
-              onPressed: _loading || _busy ? null : () => _run(ExplorerMenu.uninstall)),
+              onPressed: _loading || _busy
+                  ? null
+                  : () => _run(ExplorerMenu.uninstall)),
         ],
         if (_busy) ...[
           const SizedBox(width: 10),
-          const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2)),
         ],
       ]),
       if (_error != null) ...[
@@ -436,14 +455,16 @@ class _OptionRow extends StatelessWidget {
             Icon(icon, size: 17, color: selected ? c.accent : c.buttonBorder),
             const SizedBox(width: 8),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title),
-                if (subtitle != null)
-                  Text(subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall),
-              ]),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title),
+                    if (subtitle != null)
+                      Text(subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall),
+                  ]),
             ),
           ]),
         ),

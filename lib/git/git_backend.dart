@@ -109,6 +109,12 @@ abstract interface class GitBackend {
   Future<void> reset(String hash, ResetMode mode);
   Future<void> createTag(String name, String hash);
 
+  /// LFS implementation label when this backend can inspect LFS files.
+  Future<String?> lfsImplementation();
+
+  /// Whether this backend can upload, download and clean LFS objects.
+  bool get supportsLfsTransfers;
+
   Future<bool> usesLfs();
   Future<List<String>> lfsPatterns();
   Future<bool> lfsHooksInstalled();
@@ -117,7 +123,8 @@ abstract interface class GitBackend {
   Future<LfsEnv> lfsEnv();
   Future<Set<String>> lfsTrackedPaths(Iterable<String> paths);
   Future<void> lfsTrack(List<String> patterns);
-  Future<void> lfsPull([List<String>? paths, void Function(String)? onProgress]);
+  Future<void> lfsPull(
+      [List<String>? paths, void Function(String)? onProgress]);
   Future<void> lfsPush(String remote, List<String> oids,
       {void Function(String)? onProgress});
   Future<LfsCleanResult> lfsClean(List<LfsFile> files,

@@ -53,7 +53,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
-          onPressed: () async => request = await showCloneDialog(context, accounts),
+          onPressed: () async =>
+              request = await showCloneDialog(context, accounts),
           child: const Text('Open clone'),
         ),
       ),
@@ -75,5 +76,41 @@ void main() {
     expect(request!.url, 'https://github.com/second/private.git');
     expect(request!.folder, 'private');
     expect(request!.accountId, second.id);
+    expect(request!.partialClone, isFalse);
+    expect(request!.sparseFolders, isEmpty);
+  });
+
+  testWidgets('clone request includes partial clone and sparse folders',
+      (tester) async {
+    final accounts = _FakeAccountsStore([]);
+    CloneRequest? request;
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => request = await showCloneDialog(
+            context,
+            accounts,
+            initialUrl: 'https://github.com/owner/repo.git',
+          ),
+          child: const Text('Open clone'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open clone'));
+    await tester.pump();
+    await tester.tap(find.text('Only check out selected folders'));
+    await tester.pump();
+
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(4));
+    await tester.enterText(fields.at(1), 'C:/tmp');
+    await tester.enterText(fields.at(3), r'docs, src\app, docs');
+    await tester.tap(find.text('Clone'));
+    await tester.pump();
+
+    expect(request, isNotNull);
+    expect(request!.partialClone, isTrue);
+    expect(request!.sparseFolders, ['docs', 'src/app']);
   });
 }

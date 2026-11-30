@@ -5,8 +5,9 @@
 #
 # The certificate's subject must equal the manifest's Publisher. Pass
 # -Publisher to rewrite it (for example "CN=Your Name, O=Your Company").
-# Users need the certificate trusted (a CA-issued code signing certificate,
-# or a self-signed one imported into "Trusted People") to install the .msix.
+# The public certificate is exported next to the .msix. Before registering the
+# menu, the installer asks for elevation to trust a self-signed certificate in
+# the local machine's "Trusted People" store. CA-issued certificates skip this.
 param(
   [Parameter(Mandatory = $true)][string]$Pfx,
   [string]$Password = '',
@@ -37,7 +38,17 @@ try {
   if ($Password) { $sign += @('/p', $Password) }
   & "$bin\signtool.exe" @sign $msix
   if ($LASTEXITCODE) { throw "signtool failed ($LASTEXITCODE)" }
+  $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+    (Resolve-Path $Pfx).Path, $Password)
+  try {
+    $cer = Join-Path $shell 'EasyGit.ExplorerMenu.cer'
+    [System.IO.File]::WriteAllBytes($cer, $certificate.Export(
+      [System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+  } finally {
+    $certificate.Dispose()
+  }
   Write-Host "Created $msix"
+  Write-Host "Created $cer"
 } finally {
   Remove-Item -Recurse -Force $stage
 }

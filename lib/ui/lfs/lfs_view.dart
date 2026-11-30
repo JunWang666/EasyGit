@@ -46,17 +46,17 @@ class _LfsViewState extends State<LfsView> {
     final uploadable = files.any((f) => f.downloaded && f.oid.isNotEmpty);
     final local = files.any((f) => f.downloaded || f.checkedOut);
     showIdeMenu(context, position, [
-      if (missing)
+      if (missing && ctrl.lfs.canTransfer)
         IdeMenuItem('Download ${node.isFolder ? 'Folder' : 'File'}',
             icon: Icons.download_outlined,
             enabled: ctrl.busy == null,
             onTap: () => ctrl.lfsDownload([for (final f in files) f.path])),
-      if (uploadable && ctrl.primaryRemote != null)
+      if (uploadable && ctrl.lfs.canTransfer && ctrl.primaryRemote != null)
         IdeMenuItem('Upload ${node.isFolder ? 'Folder' : 'File'}',
             icon: Icons.cloud_upload_outlined,
             enabled: ctrl.busy == null,
             onTap: () => ctrl.lfsUpload(files)),
-      if (local)
+      if (local && ctrl.lfs.canTransfer)
         IdeMenuItem('Clear Local Data...',
             icon: Icons.cleaning_services_outlined,
             enabled: ctrl.busy == null,
@@ -93,7 +93,7 @@ class _LfsViewState extends State<LfsView> {
                     style: TextStyle(color: c.textSecondary),
                   ),
                 ),
-                if (missing.isNotEmpty && lfs.installed) ...[
+                if (missing.isNotEmpty && lfs.canTransfer) ...[
                   IdeButton(
                     label: 'Download All',
                     primary: true,
@@ -263,7 +263,7 @@ class _LfsViewState extends State<LfsView> {
         SizedBox(
           width: 88,
           child: Row(children: [
-            if (missing > 0)
+            if (missing > 0 && ctrl.lfs.canTransfer)
               IdeIconButton(
                 icon: Icons.download_outlined,
                 tooltip: 'Download $name',
@@ -276,6 +276,7 @@ class _LfsViewState extends State<LfsView> {
             else
               const SizedBox(width: 28),
             if (files.any((f) => f.downloaded && f.oid.isNotEmpty) &&
+                ctrl.lfs.canTransfer &&
                 ctrl.primaryRemote != null)
               IdeIconButton(
                 icon: Icons.cloud_upload_outlined,
@@ -287,7 +288,7 @@ class _LfsViewState extends State<LfsView> {
               )
             else
               const SizedBox(width: 28),
-            if (local > 0)
+            if (local > 0 && ctrl.lfs.canTransfer)
               IdeIconButton(
                 icon: Icons.cleaning_services_outlined,
                 tooltip: 'Clear local data: $name',

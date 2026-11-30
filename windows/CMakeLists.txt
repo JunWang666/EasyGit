@@ -83,6 +83,7 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 install(TARGETS easygit_shell RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 install(FILES "shell_extension/AppxManifest.xml" "shell_extension/logo.png"
+  "shell_extension/explorer_menu.ps1"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/shell" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

@@ -22,12 +22,14 @@ class _AuthServer {
   String get origin => 'http://${_server.address.host}:${_server.port}';
 
   Future<void> _handle(HttpRequest request) async {
-    final authorization = request.headers.value(HttpHeaders.authorizationHeader);
+    final authorization =
+        request.headers.value(HttpHeaders.authorizationHeader);
     if (authorization != null) authorizations.add(authorization);
     await request.drain<void>();
     if (authorization == null) {
       request.response.statusCode = HttpStatus.unauthorized;
-      request.response.headers.set(HttpHeaders.wwwAuthenticateHeader, 'Basic realm="EasyGit test"');
+      request.response.headers
+          .set(HttpHeaders.wwwAuthenticateHeader, 'Basic realm="EasyGit test"');
     } else {
       request.response.statusCode = HttpStatus.notFound;
     }
@@ -79,8 +81,10 @@ void main() {
     }
   });
 
-  test('clone uses its explicitly selected account instead of the default', () async {
-    final tmp = await Directory.systemTemp.createTemp('easygit_clone_credentials');
+  test('clone uses its explicitly selected account instead of the default',
+      () async {
+    final tmp =
+        await Directory.systemTemp.createTemp('easygit_clone_credentials');
     final server = await _AuthServer.start();
     try {
       GitRunner.credentials = [
@@ -91,11 +95,14 @@ void main() {
           '${server.origin}/owner/repo.git',
           tmp.path,
           'repo',
-          credentials: [GitCredential(server.origin, 'selected-user', 'selected-token')],
+          credentials: [
+            GitCredential(server.origin, 'selected-user', 'selected-token')
+          ],
         ),
         throwsA(isA<GitException>()),
       );
-      final expected = base64Encode(utf8.encode('selected-user:selected-token'));
+      final expected =
+          base64Encode(utf8.encode('selected-user:selected-token'));
       expect(server.authorizations, ['Basic $expected']);
     } finally {
       await server.close();
@@ -104,8 +111,10 @@ void main() {
   });
 
   test('credentials answer once per server, LFS first for git lfs', () {
-    const git = GitCredential('https://git.example.com', 'git-user', 'git-token');
-    const lfs = GitCredential('https://lfs.example.com', 'lfs-user', 'lfs-token');
+    const git =
+        GitCredential('https://git.example.com', 'git-user', 'git-token');
+    const lfs =
+        GitCredential('https://lfs.example.com', 'lfs-user', 'lfs-token');
 
     // Different servers: both are configured, LFS first for `lfs` commands.
     var (config, env) = GitRunner.credentialArgs(['lfs', 'pull'], const [git],
@@ -113,10 +122,14 @@ void main() {
     expect(env['EASYGIT_USER_0'], 'lfs-user');
     expect(env['EASYGIT_USER_1'], 'git-user');
     expect(
-        config.where((a) => a == 'credential.https://lfs.example.com.helper=').length,
+        config
+            .where((a) => a == 'credential.https://lfs.example.com.helper=')
+            .length,
         1);
     expect(
-        config.where((a) => a == 'credential.https://git.example.com.helper=').length,
+        config
+            .where((a) => a == 'credential.https://git.example.com.helper=')
+            .length,
         1);
 
     // The other network commands prefer the account.
@@ -127,32 +140,61 @@ void main() {
   });
 
   test('a server is answered by one credential only', () {
-    const account = GitCredential('https://host.example.com', 'git-user', 'git-token');
-    const own = GitCredential('https://host.example.com', 'lfs-user', 'lfs-token');
+    const account =
+        GitCredential('https://host.example.com', 'git-user', 'git-token');
+    const own =
+        GitCredential('https://host.example.com', 'lfs-user', 'lfs-token');
 
-    var (config, env) =
-        GitRunner.credentialArgs(['lfs', 'push'], const [account], lfsCredentials: const [own]);
+    var (config, env) = GitRunner.credentialArgs(
+        ['lfs', 'push'], const [account],
+        lfsCredentials: const [own]);
     expect(env.length, 2, reason: 'one helper answers for the shared server');
     expect(env['EASYGIT_USER_0'], 'lfs-user');
-    expect(config.where((a) => a == 'credential.https://host.example.com.helper=').length, 1);
+    expect(
+        config
+            .where((a) => a == 'credential.https://host.example.com.helper=')
+            .length,
+        1);
 
-    (config, env) = GitRunner.credentialArgs(['fetch'], const [account], lfsCredentials: const [own]);
+    (config, env) = GitRunner.credentialArgs(['fetch'], const [account],
+        lfsCredentials: const [own]);
     expect(env['EASYGIT_USER_0'], 'git-user');
   });
 
   test('commands that do not go to the network get no credentials', () {
-    final (config, env) = GitRunner.credentialArgs(['status'], const [],
-        lfsCredentials: const [GitCredential('https://lfs.example.com', 'u', 't')]);
+    final (config, env) = GitRunner.credentialArgs([
+      'status'
+    ], const [], lfsCredentials: const [
+      GitCredential('https://lfs.example.com', 'u', 't')
+    ]);
     expect(config, isEmpty);
     expect(env, isEmpty);
   });
 
+  test('partial clone lazy fetches use the selected account', () {
+    const account =
+        GitCredential('https://host.example.com', 'git-user', 'git-token');
+    for (final args in [
+      ['-C', 'repo', 'sparse-checkout', 'set', '--cone', 'docs'],
+      ['checkout', 'other-branch'],
+      ['diff', 'HEAD~1'],
+    ]) {
+      final (config, env) = GitRunner.credentialArgs(args, const [account]);
+      expect(config, isNotEmpty);
+      expect(env['EASYGIT_USER_0'], 'git-user');
+      expect(env['EASYGIT_PASS_0'], 'git-token');
+    }
+  });
+
   test('LFS credentials authenticate their server', () async {
-    final tmp = await Directory.systemTemp.createTemp('easygit_lfs_credentials');
+    final tmp =
+        await Directory.systemTemp.createTemp('easygit_lfs_credentials');
     final server = await _AuthServer.start();
     try {
       final runner = GitRunner(tmp.path)
-        ..lfsCredentials = [GitCredential(server.origin, 'lfs-user', 'lfs-token')];
+        ..lfsCredentials = [
+          GitCredential(server.origin, 'lfs-user', 'lfs-token')
+        ];
       await expectLater(
         runner.run(['ls-remote', '${server.origin}/owner/repo.git']),
         throwsA(isA<GitException>()),

@@ -2,11 +2,37 @@ import 'dart:io';
 
 import 'package:easygit/git/git_repository.dart';
 import 'package:easygit/git/libgit2_backend.dart';
+import 'package:easygit/git/models.dart';
+import 'package:easygit/state/accounts_store.dart';
+import 'package:easygit/state/repo_controller.dart';
+import 'package:easygit/ui/lfs/lfs_view.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> git(String dir, List<String> args) async {
   final r = await Process.run('git', args, workingDirectory: dir);
   if (r.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
+}
+
+const _lfsOid =
+    '1ae911889e9b8cb5de05085100dfb8e51ac41089d6e1c2460b37fc0f214502cd';
+const _lfsPointer = 'version https://git-lfs.github.com/spec/v1\n'
+    'oid sha256:$_lfsOid\n'
+    'size 3000000\n';
+
+Future<(Directory, Libgit2Backend)> _pointerRepository() async {
+  final tmp = await Directory.systemTemp.createTemp('easygit_libgit2_lfs');
+  final dir = tmp.path.replaceAll('\\', '/');
+  await git(dir, ['init', '-b', 'main']);
+  await git(dir, ['config', 'user.email', 'test@example.com']);
+  await git(dir, ['config', 'user.name', 'Test']);
+  await Directory('$dir/models').create();
+  await File('$dir/models/.gitattributes')
+      .writeAsString('*.pt filter=lfs diff=lfs merge=lfs -text\n');
+  await File('$dir/models/model.pt').writeAsString(_lfsPointer);
+  await git(dir, ['-c', 'filter.lfs.clean=cat', 'add', '.']);
+  await git(dir, ['commit', '-m', 'add pointer']);
+  return (tmp, await Libgit2Backend.open(dir));
 }
 
 void main() {
@@ -81,7 +107,8 @@ void main() {
     await git(seed, ['commit', '-am', 'second']);
     await git(seed, ['push', '-u', 'origin', 'HEAD:master']);
     await backend.fetch();
-    expect((await backend.log(branch: 'origin/master')).first.subject, 'second');
+    expect(
+        (await backend.log(branch: 'origin/master')).first.subject, 'second');
 
     await git(other, ['config', 'user.email', 'test@example.com']);
     await git(other, ['config', 'user.name', 'Test']);
@@ -117,9 +144,89 @@ void main() {
 
     final after = await backend.status();
     expect(after.changes.map((c) => c.path), ['b.txt']);
-    final head = await Process.run('git', ['show', '--stat', '--format=', 'HEAD'],
+    final head = await Process.run(
+        'git', ['show', '--stat', '--format=', 'HEAD'],
         workingDirectory: tmp.path);
     expect(head.stdout.toString(), contains('a.txt'));
     expect(head.stdout.toString(), isNot(contains('b.txt')));
+  });
+
+  test('libgit2 backend inspects LFS pointers, attributes and local objects',
+      () async {
+    final (tmp, backend) = await _pointerRepository();
+    addTearDown(() => tmp.delete(recursive: true).catchError((_) => tmp));
+
+    expect(await backend.fileAt('HEAD', 'models/model.pt'), _lfsPointer);
+    expect(await backend.lfsImplementation(), contains('libgit2'));
+    expect(backend.supportsLfsTransfers, isFalse);
+    expect(await backend.lfsHooksInstalled(), isTrue);
+    expect(
+      await backend.lfsTrackedPaths(['models/model.pt', 'models/other.bin']),
+      {'models/model.pt'},
+    );
+
+    var file = (await backend.lfsFiles()).single;
+    expect(file.path, 'models/model.pt');
+    expect(file.size, 3000000);
+    expect(file.oid, _lfsOid);
+    expect(file.checkedOut, isFalse);
+    expect(file.downloaded, isFalse);
+
+    final env = await backend.lfsEnv();
+    final object = File(env.objectPath(_lfsOid)!);
+    await object.create(recursive: true);
+    await object.writeAsString('cached object');
+    file = (await backend.lfsFiles()).single;
+    expect(file.downloaded, isTrue);
+    expect(file.checkedOut, isFalse);
+
+    await File('${backend.root}/models/model.pt')
+        .writeAsString('real model content');
+    file = (await backend.lfsFiles()).single;
+    expect(file.checkedOut, isTrue);
+  });
+
+  testWidgets('libgit2 LFS view shows pointers without transfer actions',
+      (tester) async {
+    late Directory tmp;
+    late RepoController ctrl;
+    await tester.runAsync(() async {
+      final repository = await _pointerRepository();
+      tmp = repository.$1;
+      ctrl = RepoController(repository.$2, AccountsStore());
+      await ctrl.refreshSummary();
+    });
+    addTearDown(() async {
+      ctrl.dispose();
+      await tmp.delete(recursive: true).catchError((_) => tmp);
+    });
+
+    expect(ctrl.lfs.installed, isTrue);
+    expect(ctrl.lfs.usesLfs, isTrue);
+    expect(ctrl.lfs.canTransfer, isFalse);
+    expect(ctrl.lfs.files['models/model.pt']!.checkedOut, isFalse);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: LfsView(ctrl: ctrl)),
+    ));
+    await tester.pump();
+    expect(find.text('Download All'), findsNothing);
+    await tester.tap(find.text('models'));
+    await tester.pump();
+    expect(find.text('model.pt'), findsOneWidget);
+    expect(find.text('Not downloaded'), findsOneWidget);
+    expect(find.byTooltip('Download model.pt'), findsNothing);
+    expect(find.byTooltip('Upload model.pt'), findsNothing);
+    expect(find.byTooltip('Clear local data: model.pt'), findsNothing);
+
+    await tester.runAsync(() async {
+      ctrl.openWorkingDiff(const FileChange(
+        path: 'models/model.pt',
+        kind: ChangeKind.modified,
+      ));
+      final diff = await ctrl.changesDiff!.content;
+      expect(diff.lfs!.right!.pointer!.oid, _lfsOid);
+      expect(diff.lfs!.right!.download, isNull);
+    });
   });
 }

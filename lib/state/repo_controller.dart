@@ -54,9 +54,10 @@ class LfsDiff {
 
 /// Git LFS state of a repository.
 class LfsState {
-  /// git-lfs version line, or null when git-lfs is not installed.
+  /// LFS implementation label, or null when the backend cannot inspect LFS.
   String? version;
   bool usesLfs = false;
+  bool supportsTransfers = false;
   bool hooksInstalled = true;
   List<String> patterns = const [];
   Map<String, LfsFile> files = const {};
@@ -66,7 +67,9 @@ class LfsState {
   LfsEnv env = const LfsEnv();
 
   bool get installed => version != null;
-  bool get needsSetup => usesLfs && (!installed || !hooksInstalled);
+  bool get canTransfer => installed && supportsTransfers;
+  bool get needsSetup =>
+      usesLfs && supportsTransfers && (!installed || !hooksInstalled);
   String? get endpoint => env.endpoint;
 
   /// Files whose real content is not in the working tree.
@@ -185,6 +188,7 @@ class WorkingFileInfo {
 /// State of an open repository, shared by every panel of the workspace.
 class RepoController extends ChangeNotifier {
   RepoController(this.repo, this.accounts, {this.tasks}) {
+    lfs.supportsTransfers = repo.supportsLfsTransfers;
     repo.onLog = _addLog;
     accounts.addListener(_applyAccount);
     repo.accountId().then((id) {
@@ -394,9 +398,8 @@ class RepoController extends ChangeNotifier {
       status = await repo.status();
       _syncIncluded();
       // Which changed files go to LFS (also new files not committed yet).
-      lfs.trackedChanges = await repo.usesLfs()
-          ? await repo.lfsTrackedPaths(status!.changes.map((c) => c.path))
-          : const {};
+      lfs.trackedChanges =
+          await repo.lfsTrackedPaths(status!.changes.map((c) => c.path));
       if (showWorkingFileDetails) await _refreshWorkingFileInfo();
       final diff = changesDiff;
       if (diff != null) {
@@ -1024,10 +1027,13 @@ class RepoController extends ChangeNotifier {
   }
 
   Future<void> _refreshLfs() async {
-    lfs.version = await GitRepository.lfsVersion();
-    lfs.usesLfs = await repo.usesLfs();
-    if (!lfs.usesLfs || !lfs.installed) {
+    lfs
+      ..version = await repo.lfsImplementation()
+      ..supportsTransfers = repo.supportsLfsTransfers;
+    final usesAttributes = await repo.usesLfs();
+    if (!lfs.installed) {
       lfs
+        ..usesLfs = usesAttributes
         ..files = const {}
         ..patterns = await repo.lfsPatterns()
         ..hooksInstalled = true;
@@ -1035,10 +1041,16 @@ class RepoController extends ChangeNotifier {
     }
     final files = await repo.lfsFiles();
     lfs
+      ..usesLfs = usesAttributes || files.isNotEmpty
       ..files = {for (final f in files) f.path: f}
-      ..env = await repo.lfsEnv()
-      ..hooksInstalled = await repo.lfsHooksInstalled()
       ..patterns = await repo.lfsPatterns();
+    if (!lfs.usesLfs) {
+      lfs.hooksInstalled = true;
+      return;
+    }
+    lfs
+      ..env = await repo.lfsEnv()
+      ..hooksInstalled = await repo.lfsHooksInstalled();
   }
 
   Future<void> lfsInstallHooks() =>
@@ -1112,7 +1124,7 @@ class RepoController extends ChangeNotifier {
       pointer: pointer,
       size: pointer.size,
       localPath: available ? path : null,
-      download: available ? null : download,
+      download: available || !lfs.supportsTransfers ? null : download,
     );
   }
 
@@ -1329,8 +1341,13 @@ class RepoController extends ChangeNotifier {
             ? null
             : await repo.fileAt('HEAD', change.oldPath ?? change.path);
         final deleted = change.kind == ChangeKind.deleted;
+        final knownLfs =
+            lfs.isTracked(change.path) || LfsPointer.parse(left) != null;
+        final right = deleted || knownLfs
+            ? null
+            : await repo.readWorkingFile(change.path);
         // LFS files: compare sizes and previews instead of pointer text.
-        if (lfs.isTracked(change.path) || LfsPointer.parse(left) != null) {
+        if (knownLfs || LfsPointer.parse(right) != null) {
           final remote = primaryRemote ?? 'origin';
           return DiffContent(null, null,
               lfs: LfsDiff(
@@ -1340,7 +1357,6 @@ class RepoController extends ChangeNotifier {
                 deleted ? null : await _lfsSideFromWorkingFile(change.path),
               ));
         }
-        final right = deleted ? null : await repo.readWorkingFile(change.path);
         return DiffContent(left, right);
       },
     );

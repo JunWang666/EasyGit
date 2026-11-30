@@ -167,6 +167,8 @@ Future<void> cloneRepositoryFlow(BuildContext context, ReposState repos,
           ? null
           : repos.accounts.credentialsPreferring(account),
       runner: runner,
+      partialClone: request.partialClone,
+      sparseFolders: request.sparseFolders,
       onProgress: (chunk) {
         for (final progress in parser.feed(chunk)) {
           repos.tasks.update(task, progress);

@@ -50,11 +50,33 @@ class GitRepository implements GitBackend {
   static Future<void> clone(String url, String parentDir, String folder,
       {List<GitCredential>? credentials,
       void Function(String)? onProgress,
-      GitRunner? runner}) {
+      GitRunner? runner,
+      bool partialClone = false,
+      List<String> sparseFolders = const []}) async {
     final git = (runner ?? GitRunner(parentDir))
       ..credentialOverride = credentials;
-    return git.run(['clone', '--progress', url, folder],
-        log: true, onStdout: onProgress, onStderr: onProgress);
+    final folders = sparseFolders
+        .map((path) => path.trim().replaceAll('\\', '/'))
+        .where((path) => path.isNotEmpty)
+        .toSet()
+        .toList();
+    await git.run([
+      'clone',
+      '--progress',
+      if (partialClone || folders.isNotEmpty) '--filter=blob:none',
+      if (folders.isNotEmpty) '--sparse',
+      url,
+      folder,
+    ], log: true, onStdout: onProgress, onStderr: onProgress);
+    if (folders.isNotEmpty) {
+      await git.run(
+        ['-C', folder, 'sparse-checkout', 'set', '--cone', '--stdin'],
+        stdin: '${folders.join('\n')}\n',
+        log: true,
+        onStdout: onProgress,
+        onStderr: onProgress,
+      );
+    }
   }
 
   // ---------------------------------------------------------------- status
@@ -835,6 +857,12 @@ class GitRepository implements GitBackend {
 
   static Future<String?>? _lfsVersion;
 
+  @override
+  Future<String?> lfsImplementation() => lfsVersion();
+
+  @override
+  bool get supportsLfsTransfers => true;
+
   /// The git-lfs version line, or null when git-lfs is not installed.
   static Future<String?> lfsVersion() => _lfsVersion ??= () async {
         try {
@@ -948,6 +976,7 @@ class GitRepository implements GitBackend {
     final candidates =
         files.where((f) => f.downloaded || f.checkedOut).toList();
     final cleanedPaths = <String>[];
+    final pointerPaths = <String>[];
     var skipped = 0;
     try {
       for (final file in candidates) {
@@ -966,8 +995,13 @@ class GitRepository implements GitBackend {
             continue;
           }
           await File('$root/${file.path}').writeAsString(text, flush: true);
+          pointerPaths.add(file.path);
         }
         cleanedPaths.add(file.path);
+      }
+      if (pointerPaths.isNotEmpty) {
+        // The pointer has the same blob as HEAD; refresh the stale stat data.
+        await _git.run(['add', '--', ...pointerPaths]);
       }
       if (cleanedPaths.isEmpty) {
         return LfsCleanResult(cleaned: 0, skipped: skipped);

@@ -55,7 +55,7 @@ Future<void> commitFlow(BuildContext context, RepoController ctrl,
       builder: (context) => _LargeFilesDialog(
         files: large,
         patterns: patterns,
-        lfsInstalled: ctrl.lfs.installed,
+        lfsInstalled: ctrl.lfs.canTransfer,
       ),
     );
     if (choice == null) return;

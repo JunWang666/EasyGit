@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:easygit/git/git_repository.dart';
 import 'package:easygit/git/git_runner.dart';
 import 'package:easygit/git/lfs.dart';
+import 'package:easygit/git/models.dart';
+import 'package:easygit/state/accounts_store.dart';
+import 'package:easygit/state/repo_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _git(String dir, List<String> args) async {
@@ -144,12 +147,71 @@ void main() {
       // A credential saved for another server is not sent.
       authorizations.clear();
       await testLfsServer('$origin/team/app',
-          credential: const GitCredential('https://elsewhere.example.com', 'u', 't'));
+          credential:
+              const GitCredential('https://elsewhere.example.com', 'u', 't'));
       expect(authorizations, isEmpty);
     } finally {
       await subscription.cancel();
       await server.close(force: true);
     }
+  });
+
+  test('real repository: finds pointer-only .pt files with nested attributes',
+      () async {
+    if (await GitRepository.lfsVersion() == null) {
+      return; // git-lfs not installed
+    }
+    final tmp = await Directory.systemTemp.createTemp('easygit_lfs_pointer');
+    addTearDown(() => tmp.delete(recursive: true).catchError((_) => tmp));
+    final dir = tmp.path.replaceAll('\\', '/');
+    await _git(dir, ['init', '-b', 'main']);
+    await _git(dir, ['config', 'user.email', 't@example.com']);
+    await _git(dir, ['config', 'user.name', 'Tester']);
+    await Directory('$dir/models').create();
+    await _git('$dir/models', ['lfs', 'track', '*.pt']);
+    await File('$dir/models/model.pt').writeAsString('real model content');
+    await _git(dir, ['add', '.']);
+    await _git(dir, ['commit', '-m', 'add model']);
+
+    final repo = await GitRepository.open(dir);
+    final pointer = await repo.fileAt('HEAD', 'models/model.pt');
+    await File('$dir/models/model.pt').writeAsString(pointer!);
+    expect(await File('$dir/.gitattributes').exists(), isFalse);
+
+    final ctrl = RepoController(repo, AccountsStore());
+    addTearDown(ctrl.dispose);
+    await ctrl.refreshSummary();
+
+    expect(ctrl.lfs.usesLfs, isTrue);
+    final file = ctrl.lfs.files['models/model.pt']!;
+    expect(file.size, 18);
+    expect(file.checkedOut, isFalse);
+    expect(ctrl.lfs.missing.map((f) => f.path), ['models/model.pt']);
+  });
+
+  test('working diff recognizes an untracked .pt pointer', () async {
+    final tmp = await Directory.systemTemp.createTemp('easygit_lfs_untracked');
+    addTearDown(() => tmp.delete(recursive: true).catchError((_) => tmp));
+    final dir = tmp.path.replaceAll('\\', '/');
+    await _git(dir, ['init', '-b', 'main']);
+    const text = 'version https://git-lfs.github.com/spec/v1\n'
+        'oid sha256:1ae911889e9b8cb5de05085100dfb8e51ac41089d6e1c2460b37fc0f214502cd\n'
+        'size 3000000\n';
+    await File('$dir/model.pt').writeAsString(text);
+
+    final ctrl = RepoController(await GitRepository.open(dir), AccountsStore());
+    addTearDown(ctrl.dispose);
+    await ctrl.refreshStatus();
+    final change = ctrl.status!.changes.single;
+    expect(change.kind, ChangeKind.untracked);
+    ctrl.openWorkingDiff(change);
+    final diff = await ctrl.changesDiff!.content;
+
+    expect(diff.right, isNull);
+    expect(diff.lfs, isNotNull);
+    expect(diff.lfs!.left, isNull);
+    expect(diff.lfs!.right!.pointer!.size, 3000000);
+    expect(diff.lfs!.right!.available, isFalse);
   });
 
   test('real repository: tracking, files and LFS server source', () async {
@@ -245,6 +307,8 @@ void main() {
         a.oid);
     expect(await aObject.exists(), isTrue,
         reason: 'an unpushed object must be retained');
+    expect((await repo.status()).changes, isEmpty,
+        reason: 'replacing content with the same HEAD pointer must stay clean');
 
     await _git(dir, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
     final pointerA =
@@ -330,5 +394,4 @@ void main() {
     expect((await repo.status()).ahead, 1,
         reason: 'uploading one object must not push the Git commit');
   });
-
 }

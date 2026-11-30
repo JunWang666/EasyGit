@@ -13,7 +13,9 @@ class ExplorerMenu {
 
   /// Windows 11 is build 22000 and later.
   static bool get usesModernMenu {
-    final build = RegExp(r'Build (\d+)').firstMatch(Platform.operatingSystemVersion)?.group(1);
+    final build = RegExp(r'Build (\d+)')
+        .firstMatch(Platform.operatingSystemVersion)
+        ?.group(1);
     return (int.tryParse(build ?? '') ?? 0) >= 22000;
   }
 
@@ -29,15 +31,17 @@ class ExplorerMenu {
   /// installed.
   static Future<String?> installedFor() async {
     if (!usesModernMenu) {
-      final r = await Process.run('reg', ['query', '${_classicKeys.first}\\command', '/ve']);
+      final r = await Process.run(
+          'reg', ['query', '${_classicKeys.first}\\command', '/ve']);
       if (r.exitCode != 0) return null;
-      final m = RegExp(r'"([^"]+easygit\.exe)"', caseSensitive: false).firstMatch('${r.stdout}');
+      final m = RegExp(r'"([^"]+easygit\.exe)"', caseSensitive: false)
+          .firstMatch('${r.stdout}');
       return m == null ? '' : File(m.group(1)!).parent.path;
     }
     // Prints "<external path>|<install location>", or nothing when missing.
-    final r =
-        await _powershell('\$p = Get-AppxPackage -Name $packageName | Select-Object -First 1; '
-            'if (\$p) { "\$(\$p.EffectiveExternalPath)|\$(\$p.InstallLocation)" }');
+    final r = await _powershell(
+        '\$p = Get-AppxPackage -Name $packageName | Select-Object -First 1; '
+        'if (\$p) { "\$(\$p.EffectiveExternalPath)|\$(\$p.InstallLocation)" }');
     final out = '${r.stdout}'.trim();
     if (r.exitCode != 0 || !out.contains('|')) return null;
     final [external, location] = out.split('|');
@@ -59,20 +63,31 @@ class ExplorerMenu {
     if (!usesModernMenu) return _installClassic();
     final shell = '$_bundleDir\\shell';
     final signed = File('$shell\\$packageName.msix');
+    final helper = File('$shell\\explorer_menu.ps1');
     final manifest = File('$shell\\AppxManifest.xml');
     if (!manifest.existsSync() && !signed.existsSync()) {
       return 'The context menu files are missing from $shell. Reinstall EasyGit.';
     }
-    final script = signed.existsSync()
-        ? "Add-AppxPackage -Path '${_q(signed.path)}' -ExternalLocation '${_q(_bundleDir)}' "
-            '-ForceUpdateFromAnyVersion'
-        : "Add-AppxPackage -Register '${_q(manifest.path)}' -ExternalLocation '${_q(_bundleDir)}' "
-            '-ForceUpdateFromAnyVersion';
+    if (signed.existsSync()) {
+      if (!helper.existsSync()) {
+        return 'The context menu installer is missing from $shell. Reinstall EasyGit.';
+      }
+      final r = await _powershell("\$ErrorActionPreference = 'Stop'; "
+          "& '${_q(helper.path)}' -Bundle '${_q(_bundleDir)}'");
+      if (r.exitCode == 0) return null;
+      final err = '${r.stderr}'.trim();
+      return err.isEmpty
+          ? 'Explorer menu registration failed (${r.exitCode}).'
+          : err;
+    }
+    final script = "Add-AppxPackage -Register '${_q(manifest.path)}' "
+        "-ExternalLocation '${_q(_bundleDir)}' -ForceUpdateFromAnyVersion";
     final r = await _powershell("\$ErrorActionPreference = 'Stop'; $script");
     if (r.exitCode == 0) return null;
     final err = '${r.stderr}'.trim();
-    if (!signed.existsSync() &&
-        (err.contains('0x80073CFF') || err.contains('developer') || err.contains('0x80073D2E'))) {
+    if (err.contains('0x80073CFF') ||
+        err.contains('developer') ||
+        err.contains('0x80073D2E')) {
       return 'Windows only accepts this unsigned context menu with Developer Mode on '
           '(Settings > System > For developers). Release builds ship a signed package instead.\n\n'
           '$err';
@@ -88,13 +103,19 @@ class ExplorerMenu {
       }
       return null;
     }
-    final r = await _powershell(
-        "\$ErrorActionPreference = 'Stop'; Get-AppxPackage -Name $packageName | Remove-AppxPackage");
+    final helper = File('$_bundleDir\\shell\\explorer_menu.ps1');
+    final script = helper.existsSync()
+        ? "& '${_q(helper.path)}' -Uninstall"
+        : 'Get-AppxPackage -Name $packageName | Remove-AppxPackage';
+    final r = await _powershell("\$ErrorActionPreference = 'Stop'; $script");
     return r.exitCode == 0 ? null : '${r.stderr}'.trim();
   }
 
   static Future<String?> _installClassic() async {
-    for (final (key, arg) in [(_classicKeys[0], '%1'), (_classicKeys[1], '%V')]) {
+    for (final (key, arg) in [
+      (_classicKeys[0], '%1'),
+      (_classicKeys[1], '%V')
+    ]) {
       for (final args in [
         ['add', key, '/ve', '/d', 'Open in EasyGit', '/f'],
         ['add', key, '/v', 'Icon', '/d', '"$_exe",0', '/f'],
@@ -107,8 +128,15 @@ class ExplorerMenu {
     return null;
   }
 
-  static Future<ProcessResult> _powershell(String script) => Process.run('powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]);
+  static Future<ProcessResult> _powershell(String script) =>
+      Process.run('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        script
+      ]);
 
   static String _q(String s) => s.replaceAll("'", "''");
 
