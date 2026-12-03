@@ -21,7 +21,7 @@ jobs:
             os: ubuntu-22.04
             artifact: dist/*linux*.tar.gz
           - platform: macos
-            os: macos-14
+            os: macos-15
             artifact: dist/*macos*.zip
           - platform: windows
             os: windows-2022
